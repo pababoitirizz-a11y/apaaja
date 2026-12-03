@@ -1,0 +1,54 @@
+name: Build APK
+
+on:
+  push:
+    paths:
+      - '*.zip'
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Ekstrak ZIP proyek
+        run: |
+          ZIP=""
+          for z in *.zip; do
+            if unzip -l "$z" | grep -q "settings.gradle.kts"; then ZIP="$z"; fi
+          done
+          if [ -z "$ZIP" ]; then echo "Tidak ada ZIP proyek Android di root repo"; exit 1; fi
+          mkdir -p work
+          unzip -q -o "$ZIP" -d work
+          SETTINGS=$(find work -name settings.gradle.kts | head -n1)
+          echo "PROJECT_DIR=$(dirname "$SETTINGS")" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Unduh font M PLUS Rounded 1c (OFL, gratis) lalu bundel ke APK
+        run: |
+          D="$PROJECT_DIR/app/src/main/res/font"
+          mkdir -p "$D"
+          B="https://github.com/google/fonts/raw/main/ofl/mplusrounded1c"
+          curl -fsSL "$B/MPLUSRounded1c-Medium.ttf" -o "$D/mplusrounded1c_medium.ttf" || echo "::warning::Font Medium gagal diunduh, memakai font bawaan"
+          curl -fsSL "$B/MPLUSRounded1c-ExtraBold.ttf" -o "$D/mplusrounded1c_extrabold.ttf" || echo "::warning::Font ExtraBold gagal diunduh, memakai font bawaan"
+          find "$D" -type f -size -2k -delete
+
+      - name: Build debug APK
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: gradle assembleDebug --no-daemon --stacktrace
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GameBooster-APK
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
